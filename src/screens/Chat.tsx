@@ -3,6 +3,17 @@ import { useParams, useNavigate } from 'react-router-dom'
 
 const WS_URL = 'ws://localhost:3001'
 
+const SESSION_ID_KEY = 'chatSessionId'
+
+function getSessionId(): string {
+  let id = sessionStorage.getItem(SESSION_ID_KEY)
+  if (!id) {
+    id = crypto.randomUUID()
+    sessionStorage.setItem(SESSION_ID_KEY, id)
+  }
+  return id
+}
+
 interface Message {
   id: string
   text?: string
@@ -19,7 +30,7 @@ export default function Chat() {
   const [connected, setConnected] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
   const wsRef = useRef<WebSocket | null>(null)
-  const clientIdRef = useRef(crypto.randomUUID())
+  const clientIdRef = useRef(getSessionId())
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const decodedRoomId = roomId ? decodeURIComponent(roomId) : ''
@@ -53,11 +64,12 @@ export default function Chat() {
       try {
         const data = JSON.parse(event.data)
         if (data.type === 'history' && Array.isArray(data.messages)) {
+          const myId = clientIdRef.current
           setMessages(data.messages.map((m) => ({
             id: m.id,
             text: m.text,
             image: m.image,
-            isOwn: false,
+            isOwn: m.senderId === myId,
             time: m.time,
           })))
         } else if (data.type === 'message') {
@@ -65,7 +77,7 @@ export default function Chat() {
             id: data.id,
             text: data.text,
             image: data.image,
-            isOwn: false,
+            isOwn: data.senderId === clientIdRef.current,
             time: data.time,
           }])
         }
@@ -146,6 +158,11 @@ export default function Chat() {
     } catch (_) {}
   }
 
+  function leaveRoom() {
+    sessionStorage.removeItem('chatRoomId')
+    navigate('/')
+  }
+
   return (
     <div style={styles.wrapper}>
       <header style={styles.header}>
@@ -153,6 +170,9 @@ export default function Chat() {
         <span style={{ ...styles.roomId, marginLeft: 12, opacity: connected ? 1 : 0.5 }}>
           {connected ? '● подключено' : '○ отключено'}
         </span>
+        <button type="button" onClick={leaveRoom} style={styles.leaveBtn}>
+          Выйти
+        </button>
       </header>
 
       <div ref={listRef} style={styles.messages}>
@@ -217,6 +237,8 @@ const styles: Record<string, React.CSSProperties> = {
     flexDirection: 'column',
   },
   header: {
+    display: 'flex',
+    alignItems: 'center',
     padding: '16px 20px',
     borderBottom: '1px solid #27272a',
     background: '#18181b',
@@ -224,6 +246,16 @@ const styles: Record<string, React.CSSProperties> = {
   roomId: {
     fontSize: 14,
     color: '#a1a1aa',
+  },
+  leaveBtn: {
+    marginLeft: 'auto',
+    padding: '8px 16px',
+    borderRadius: 8,
+    border: '1px solid #3f3f46',
+    background: 'transparent',
+    color: '#a1a1aa',
+    fontSize: 14,
+    cursor: 'pointer',
   },
   messages: {
     flex: 1,

@@ -52,6 +52,7 @@ wss.on('connection', (ws) => {
           text: msg.text != null ? String(msg.text).trim() : undefined,
           image: msg.image || undefined,
           time,
+          senderId: clientId,
         }
         getHistory(currentRoom).push(message)
         const payload = JSON.stringify({ type: 'message', ...message })
