@@ -2,6 +2,7 @@ import { WebSocketServer } from 'ws'
 import crypto from 'node:crypto'
 
 const PORT = 3001
+const HISTORY_PAGE_SIZE = 20
 const wss = new WebSocketServer({ port: PORT })
 
 const rooms = new Map()
@@ -53,10 +54,30 @@ wss.on('connection', (ws) => {
         if (!currentRoom || !clientId) return
         const room = getRoom(currentRoom)
         room.set(clientId, ws)
-        // Отправляем новому пользователю все сообщения, отправленные в чат до его подключения
         const history = getHistory(currentRoom)
-        ws.send(JSON.stringify({ type: 'history', messages: history.slice(), membersCount: room.size }))
+        const lastPage = history.slice(-HISTORY_PAGE_SIZE)
+        const hasMore = history.length > HISTORY_PAGE_SIZE
+        ws.send(JSON.stringify({
+          type: 'history',
+          messages: lastPage,
+          membersCount: room.size,
+          hasMore,
+        }))
         broadcastSystem(currentRoom, 'Участник вошёл в чат', { joinedId: clientId })
+      } else if (msg.type === 'loadHistory' && currentRoom && msg.beforeId) {
+        const history = getHistory(currentRoom)
+        const idx = history.findIndex((m) => m.id === msg.beforeId)
+        if (idx <= 0) {
+          ws.send(JSON.stringify({ type: 'historyPage', messages: [], hasMore: false }))
+        } else {
+          const start = Math.max(0, idx - (msg.limit || HISTORY_PAGE_SIZE))
+          const page = history.slice(start, idx)
+          ws.send(JSON.stringify({
+            type: 'historyPage',
+            messages: page,
+            hasMore: start > 0,
+          }))
+        }
       } else if (msg.type === 'message' && currentRoom && (msg.text !== undefined || msg.image)) {
         const room = getRoom(currentRoom)
         const time = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })

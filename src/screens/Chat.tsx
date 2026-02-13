@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 
 const WS_URL = 'ws://localhost:3001'
@@ -14,6 +14,11 @@ function getSessionId(): string {
   return id
 }
 
+interface Quote {
+  id: string
+  text: string
+}
+
 interface Message {
   id: string
   text?: string
@@ -22,6 +27,7 @@ interface Message {
   time: string
   type?: 'user' | 'system'
   joinedId?: string
+  quote?: Quote
 }
 
 export default function Chat() {
@@ -31,10 +37,14 @@ export default function Chat() {
   const [input, setInput] = useState('')
   const [connected, setConnected] = useState(false)
   const [membersCount, setMembersCount] = useState<number | null>(null)
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
   const wsRef = useRef<WebSocket | null>(null)
   const clientIdRef = useRef(getSessionId())
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const scrollRestoreRef = useRef<{ height: number; top: number } | null>(null)
+  const isInitialLoadRef = useRef(true)
 
   const decodedRoomId = roomId ? decodeURIComponent(roomId) : ''
 
@@ -69,6 +79,7 @@ export default function Chat() {
         if (data.type === 'history' && Array.isArray(data.messages)) {
           const myId = clientIdRef.current
           if (typeof data.membersCount === 'number') setMembersCount(data.membersCount)
+          setHasMore(data.hasMore ?? false)
           setMessages(data.messages.map((m) => (m.type === 'system'
             ? { id: m.id, text: m.text, time: m.time, isOwn: false, type: 'system' as const, joinedId: m.joinedId }
             : {
@@ -78,7 +89,26 @@ export default function Chat() {
                 isOwn: m.senderId === myId,
                 time: m.time,
                 type: 'user' as const,
+                quote: m.quote,
               })))
+        } else if (data.type === 'historyPage' && Array.isArray(data.messages)) {
+          const el = listRef.current
+          if (el) scrollRestoreRef.current = { height: el.scrollHeight, top: el.scrollTop }
+          const myId = clientIdRef.current
+          const prepended = data.messages.map((m) => (m.type === 'system'
+            ? { id: m.id, text: m.text, time: m.time, isOwn: false, type: 'system' as const, joinedId: m.joinedId }
+            : {
+                id: m.id,
+                text: m.text,
+                image: m.image,
+                isOwn: m.senderId === myId,
+                time: m.time,
+                type: 'user' as const,
+                quote: m.quote,
+              }))
+          setMessages((prev) => [...prepended, ...prev])
+          setHasMore(data.hasMore ?? false)
+          setLoadingMore(false)
         } else if (data.type === 'system') {
           if (typeof data.membersCount === 'number') setMembersCount(data.membersCount)
           setMessages((prev) => [...prev, {
@@ -96,6 +126,7 @@ export default function Chat() {
             image: data.image,
             isOwn: data.senderId === clientIdRef.current,
             time: data.time,
+            quote: data.quote,
           }])
         }
       } catch (_) {}
@@ -107,8 +138,19 @@ export default function Chat() {
     }
   }, [decodedRoomId])
 
-  useEffect(() => {
-    listRef.current?.scrollTo(0, listRef.current.scrollHeight)
+  useLayoutEffect(() => {
+    const el = listRef.current
+    if (!el) return
+    if (scrollRestoreRef.current) {
+      const { height, top } = scrollRestoreRef.current
+      el.scrollTop = el.scrollHeight - height + top
+      scrollRestoreRef.current = null
+    } else if (isInitialLoadRef.current) {
+      isInitialLoadRef.current = false
+      el.scrollTop = el.scrollHeight
+    } else {
+      el.scrollTop = el.scrollHeight
+    }
   }, [messages])
 
   const timeStr = () => new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
@@ -175,6 +217,17 @@ export default function Chat() {
     } catch (_) {}
   }
 
+  function loadMore() {
+    if (loadingMore || !hasMore || messages.length === 0) return
+    const oldestId = messages[0].id
+    setLoadingMore(true)
+    wsRef.current?.send(JSON.stringify({
+      type: 'loadHistory',
+      beforeId: oldestId,
+      limit: 20,
+    }))
+  }
+
   function leaveRoom() {
     sessionStorage.removeItem('chatRoomId')
     navigate('/')
@@ -198,7 +251,19 @@ export default function Chat() {
       </header>
 
       <div ref={listRef} style={styles.messages}>
-        {messages.length === 0 && (
+        {hasMore && (
+          <div style={styles.loadMoreWrap}>
+            <button
+              type="button"
+              onClick={loadMore}
+              disabled={loadingMore}
+              style={styles.loadMoreBtn}
+            >
+              {loadingMore ? 'Загрузка…' : 'Загрузить ещё'}
+            </button>
+          </div>
+        )}
+        {messages.length === 0 && !loadingMore && (
           <div style={styles.empty}>Пока нет сообщений. Напишите первым.</div>
         )}
         {messages.map((m) =>
@@ -219,6 +284,11 @@ export default function Chat() {
                 ...(m.isOwn ? styles.messageOwn : styles.messageOther),
               }}
             >
+              {m.quote && (
+                <div style={styles.quoteBlock}>
+                  <span style={styles.quoteText}>{m.quote.text}</span>
+                </div>
+              )}
               {m.image && (
                 <a href={m.image} target="_blank" rel="noopener noreferrer" style={styles.imageLink} title="Открыть в полном размере">
                   <img src={m.image} alt="" style={styles.image} />
@@ -303,6 +373,35 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 14,
     textAlign: 'center',
     marginTop: 40,
+  },
+  loadMoreWrap: {
+    display: 'flex',
+    justifyContent: 'center',
+    paddingBottom: 12,
+  },
+  loadMoreBtn: {
+    padding: '8px 20px',
+    borderRadius: 8,
+    border: '1px solid var(--chat-border)',
+    background: 'var(--chat-surface)',
+    color: 'var(--chat-text-muted)',
+    fontSize: 14,
+    cursor: 'pointer',
+  },
+  quoteBlock: {
+    borderLeft: '3px solid var(--chat-accent)',
+    paddingLeft: 8,
+    marginBottom: 8,
+    opacity: 0.9,
+  },
+  quoteText: {
+    fontSize: 13,
+    color: 'var(--chat-text-muted)',
+    display: 'block',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    maxWidth: 280,
   },
   systemMessage: {
     alignSelf: 'center',
