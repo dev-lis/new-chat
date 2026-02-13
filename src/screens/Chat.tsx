@@ -145,11 +145,13 @@ export default function Chat() {
       const { height, top } = scrollRestoreRef.current
       el.scrollTop = el.scrollHeight - height + top
       scrollRestoreRef.current = null
-    } else if (isInitialLoadRef.current) {
-      isInitialLoadRef.current = false
-      el.scrollTop = el.scrollHeight
     } else {
-      el.scrollTop = el.scrollHeight
+      if (isInitialLoadRef.current) isInitialLoadRef.current = false
+      const scrollToBottom = () => {
+        el.scrollTop = el.scrollHeight
+      }
+      scrollToBottom()
+      requestAnimationFrame(scrollToBottom)
     }
   }, [messages])
 
@@ -251,6 +253,7 @@ export default function Chat() {
       </header>
 
       <div ref={listRef} style={styles.messages}>
+        <div style={styles.messagesInner}>
         {hasMore && (
           <div style={styles.loadMoreWrap}>
             <button
@@ -299,6 +302,7 @@ export default function Chat() {
             </div>
           )
         )}
+        </div>
       </div>
 
       <form onSubmit={sendMessage} style={styles.form}>
@@ -335,11 +339,13 @@ export default function Chat() {
 
 const styles: Record<string, React.CSSProperties> = {
   wrapper: {
-    minHeight: '100vh',
+    height: '100vh',
+    overflow: 'hidden',
     display: 'flex',
     flexDirection: 'column',
   },
   header: {
+    flexShrink: 0,
     display: 'flex',
     alignItems: 'center',
     padding: '16px 20px',
@@ -362,10 +368,15 @@ const styles: Record<string, React.CSSProperties> = {
   },
   messages: {
     flex: 1,
+    minHeight: 0,
     overflow: 'auto',
     padding: 20,
+  },
+  messagesInner: {
+    minHeight: '100%',
     display: 'flex',
     flexDirection: 'column',
+    justifyContent: 'flex-end',
     gap: 12,
   },
   empty: {
@@ -452,6 +463,7 @@ const styles: Record<string, React.CSSProperties> = {
     opacity: 0.8,
   },
   form: {
+    flexShrink: 0,
     display: 'flex',
     gap: 12,
     padding: 16,
