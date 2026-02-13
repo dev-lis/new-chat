@@ -2,11 +2,41 @@
   box-sizing: border-box;
 }
 
+:root {
+  --chat-bg: #0f0f12;
+  --chat-surface: #18181b;
+  --chat-border: #27272a;
+  --chat-border-strong: #3f3f46;
+  --chat-text: #e4e4e7;
+  --chat-text-muted: #a1a1aa;
+  --chat-text-dim: #71717a;
+  --chat-text-dimmer: #52525b;
+  --chat-accent: #3b82f6;
+  --chat-accent-text: #fff;
+  --chat-message-other: #27272a;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --chat-bg: #f4f4f5;
+    --chat-surface: #ffffff;
+    --chat-border: #e4e4e7;
+    --chat-border-strong: #d4d4d8;
+    --chat-text: #18181b;
+    --chat-text-muted: #52525b;
+    --chat-text-dim: #71717a;
+    --chat-text-dimmer: #a1a1aa;
+    --chat-accent: #2563eb;
+    --chat-accent-text: #fff;
+    --chat-message-other: #e4e4e7;
+  }
+}
+
 body {
   margin: 0;
   font-family: system-ui, -apple-system, sans-serif;
-  background: #0f0f12;
-  color: #e4e4e7;
+  background: var(--chat-bg);
+  color: var(--chat-text);
   min-height: 100vh;
 }
 
