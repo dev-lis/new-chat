@@ -1,0 +1,11 @@
+{
+  "name": "new-chat-server",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node index.js"
+  },
+  "dependencies": {
+    "ws": "^8.16.0"
+  }
+}
