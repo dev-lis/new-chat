@@ -52,7 +52,15 @@ export default function Chat() {
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data)
-        if (data.type === 'message') {
+        if (data.type === 'history' && Array.isArray(data.messages)) {
+          setMessages(data.messages.map((m) => ({
+            id: m.id,
+            text: m.text,
+            image: m.image,
+            isOwn: false,
+            time: m.time,
+          })))
+        } else if (data.type === 'message') {
           setMessages((prev) => [...prev, {
             id: data.id,
             text: data.text,
