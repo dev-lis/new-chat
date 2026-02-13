@@ -27,6 +27,19 @@ function leaveRoom(roomId, clientId) {
   }
 }
 
+function broadcastSystem(roomId, text, extra = {}) {
+  const room = rooms.get(roomId)
+  if (!room) return
+  const time = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+  const id = crypto.randomUUID?.() ?? `sys-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  const message = { id, type: 'system', text, time, membersCount: room.size, ...extra }
+  getHistory(roomId).push(message)
+  const payload = JSON.stringify({ type: 'system', ...message })
+  for (const [, socket] of room) {
+    if (socket.readyState === 1) socket.send(payload)
+  }
+}
+
 wss.on('connection', (ws) => {
   let currentRoom = null
   let clientId = null
@@ -42,7 +55,8 @@ wss.on('connection', (ws) => {
         room.set(clientId, ws)
         // Отправляем новому пользователю все сообщения, отправленные в чат до его подключения
         const history = getHistory(currentRoom)
-        ws.send(JSON.stringify({ type: 'history', messages: history.slice() }))
+        ws.send(JSON.stringify({ type: 'history', messages: history.slice(), membersCount: room.size }))
+        broadcastSystem(currentRoom, 'Участник вошёл в чат', { joinedId: clientId })
       } else if (msg.type === 'message' && currentRoom && (msg.text !== undefined || msg.image)) {
         const room = getRoom(currentRoom)
         const time = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
@@ -66,7 +80,10 @@ wss.on('connection', (ws) => {
   })
 
   ws.on('close', () => {
-    if (currentRoom && clientId) leaveRoom(currentRoom, clientId)
+    if (currentRoom && clientId) {
+      leaveRoom(currentRoom, clientId)
+      broadcastSystem(currentRoom, 'Участник вышел из чата')
+    }
   })
 })
 

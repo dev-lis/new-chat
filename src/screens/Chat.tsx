@@ -20,6 +20,8 @@ interface Message {
   image?: string
   isOwn: boolean
   time: string
+  type?: 'user' | 'system'
+  joinedId?: string
 }
 
 export default function Chat() {
@@ -28,6 +30,7 @@ export default function Chat() {
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
   const [connected, setConnected] = useState(false)
+  const [membersCount, setMembersCount] = useState<number | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const wsRef = useRef<WebSocket | null>(null)
   const clientIdRef = useRef(getSessionId())
@@ -65,13 +68,27 @@ export default function Chat() {
         const data = JSON.parse(event.data)
         if (data.type === 'history' && Array.isArray(data.messages)) {
           const myId = clientIdRef.current
-          setMessages(data.messages.map((m) => ({
-            id: m.id,
-            text: m.text,
-            image: m.image,
-            isOwn: m.senderId === myId,
-            time: m.time,
-          })))
+          if (typeof data.membersCount === 'number') setMembersCount(data.membersCount)
+          setMessages(data.messages.map((m) => (m.type === 'system'
+            ? { id: m.id, text: m.text, time: m.time, isOwn: false, type: 'system' as const, joinedId: m.joinedId }
+            : {
+                id: m.id,
+                text: m.text,
+                image: m.image,
+                isOwn: m.senderId === myId,
+                time: m.time,
+                type: 'user' as const,
+              })))
+        } else if (data.type === 'system') {
+          if (typeof data.membersCount === 'number') setMembersCount(data.membersCount)
+          setMessages((prev) => [...prev, {
+            id: data.id,
+            text: data.text,
+            time: data.time,
+            isOwn: false,
+            type: 'system',
+            joinedId: data.joinedId,
+          }])
         } else if (data.type === 'message') {
           setMessages((prev) => [...prev, {
             id: data.id,
@@ -167,6 +184,11 @@ export default function Chat() {
     <div style={styles.wrapper}>
       <header style={styles.header}>
         <span style={styles.roomId}>Комната: {decodedRoomId}</span>
+        {membersCount != null && (
+          <span style={{ ...styles.roomId, marginLeft: 12 }}>
+            Участников: {membersCount}
+          </span>
+        )}
         <span style={{ ...styles.roomId, marginLeft: 12, opacity: connected ? 1 : 0.5 }}>
           {connected ? '● подключено' : '○ отключено'}
         </span>
@@ -179,23 +201,34 @@ export default function Chat() {
         {messages.length === 0 && (
           <div style={styles.empty}>Пока нет сообщений. Напишите первым.</div>
         )}
-        {messages.map((m) => (
-          <div
-            key={m.id}
-            style={{
-              ...styles.message,
-              ...(m.isOwn ? styles.messageOwn : styles.messageOther),
-            }}
-          >
-            {m.image && (
-              <a href={m.image} target="_blank" rel="noopener noreferrer" style={styles.imageLink} title="Открыть в полном размере">
-                <img src={m.image} alt="" style={styles.image} />
-              </a>
-            )}
-            {m.text && <span style={styles.messageText}>{m.text}</span>}
-            <span style={styles.messageTime}>{m.time}</span>
-          </div>
-        ))}
+        {messages.map((m) =>
+          m.type === 'system' ? (
+            <div key={m.id} style={styles.systemMessage}>
+              <span style={styles.systemText}>
+                {m.joinedId === clientIdRef.current && m.text === 'Участник вошёл в чат'
+                  ? 'Вы вошли в чат'
+                  : m.text}
+              </span>
+              <span style={styles.systemTime}>{m.time}</span>
+            </div>
+          ) : (
+            <div
+              key={m.id}
+              style={{
+                ...styles.message,
+                ...(m.isOwn ? styles.messageOwn : styles.messageOther),
+              }}
+            >
+              {m.image && (
+                <a href={m.image} target="_blank" rel="noopener noreferrer" style={styles.imageLink} title="Открыть в полном размере">
+                  <img src={m.image} alt="" style={styles.image} />
+                </a>
+              )}
+              {m.text && <span style={styles.messageText}>{m.text}</span>}
+              <span style={styles.messageTime}>{m.time}</span>
+            </div>
+          )
+        )}
       </div>
 
       <form onSubmit={sendMessage} style={styles.form}>
@@ -270,6 +303,22 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 14,
     textAlign: 'center',
     marginTop: 40,
+  },
+  systemMessage: {
+    alignSelf: 'center',
+    textAlign: 'center',
+    padding: '6px 12px',
+  },
+  systemText: {
+    display: 'block',
+    fontSize: 13,
+    color: '#71717a',
+    fontStyle: 'italic',
+  },
+  systemTime: {
+    fontSize: 11,
+    color: '#52525b',
+    marginLeft: 8,
   },
   message: {
     maxWidth: '80%',
