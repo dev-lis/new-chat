@@ -5,7 +5,8 @@ const WS_URL = 'ws://localhost:3001'
 
 interface Message {
   id: string
-  text: string
+  text?: string
+  image?: string
   isOwn: boolean
   time: string
 }
@@ -19,6 +20,7 @@ export default function Chat() {
   const listRef = useRef<HTMLDivElement>(null)
   const wsRef = useRef<WebSocket | null>(null)
   const clientIdRef = useRef(crypto.randomUUID())
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   const decodedRoomId = roomId ? decodeURIComponent(roomId) : ''
 
@@ -54,6 +56,7 @@ export default function Chat() {
           setMessages((prev) => [...prev, {
             id: data.id,
             text: data.text,
+            image: data.image,
             isOwn: false,
             time: data.time,
           }])
@@ -71,17 +74,68 @@ export default function Chat() {
     listRef.current?.scrollTo(0, listRef.current.scrollHeight)
   }, [messages])
 
+  const timeStr = () => new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+
   function sendMessage(e: React.FormEvent) {
     e.preventDefault()
     const text = input.trim()
     if (!text) return
-    const time = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
     const id = crypto.randomUUID()
-    setMessages((prev) => [...prev, { id, text, isOwn: true, time }])
+    setMessages((prev) => [...prev, { id, text, isOwn: true, time: timeStr() }])
     setInput('')
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'message', text, clientId: clientIdRef.current }))
     }
+  }
+
+  async function sendImage(file: File) {
+    const MAX_SIZE = 10 * 1024 * 1024
+    const MAX_WIDTH = 1200
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+    if (!allowed.includes(file.type) || file.size > MAX_SIZE) return
+    return new Promise<string>((resolve, reject) => {
+      const img = new Image()
+      const url = URL.createObjectURL(file)
+      img.onload = () => {
+        URL.revokeObjectURL(url)
+        const canvas = document.createElement('canvas')
+        let { width, height } = img
+        if (width > MAX_WIDTH) {
+          height = (height * MAX_WIDTH) / width
+          width = MAX_WIDTH
+        }
+        canvas.width = width
+        canvas.height = height
+        const ctx = canvas.getContext('2d')!
+        ctx.drawImage(img, 0, 0, width, height)
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85)
+        resolve(dataUrl)
+      }
+      img.onerror = () => {
+        URL.revokeObjectURL(url)
+        reject(new Error('Invalid image'))
+      }
+      img.src = url
+    })
+  }
+
+  async function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    e.target.value = ''
+    try {
+      const dataUrl = await sendImage(file)
+      const id = crypto.randomUUID()
+      const time = timeStr()
+      setMessages((prev) => [...prev, { id, image: dataUrl, isOwn: true, time }])
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({
+          type: 'message',
+          image: dataUrl,
+          clientId: clientIdRef.current,
+        }))
+      }
+    } catch (_) {}
   }
 
   return (
@@ -105,13 +159,34 @@ export default function Chat() {
               ...(m.isOwn ? styles.messageOwn : styles.messageOther),
             }}
           >
-            <span style={styles.messageText}>{m.text}</span>
+            {m.image && (
+              <a href={m.image} target="_blank" rel="noopener noreferrer" style={styles.imageLink} title="Открыть в полном размере">
+                <img src={m.image} alt="" style={styles.image} />
+              </a>
+            )}
+            {m.text && <span style={styles.messageText}>{m.text}</span>}
             <span style={styles.messageTime}>{m.time}</span>
           </div>
         ))}
       </div>
 
       <form onSubmit={sendMessage} style={styles.form}>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/gif"
+          onChange={onFileChange}
+          style={{ display: 'none' }}
+          aria-label="Выбрать фото"
+        />
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          style={styles.photoBtn}
+          title="Отправить фото"
+        >
+          📷
+        </button>
         <input
           type="text"
           value={input}
@@ -170,6 +245,16 @@ const styles: Record<string, React.CSSProperties> = {
   messageOther: {
     background: '#27272a',
   },
+  imageLink: {
+    display: 'block',
+    marginBottom: 4,
+  },
+  image: {
+    maxWidth: '100%',
+    maxHeight: 320,
+    borderRadius: 8,
+    display: 'block',
+  },
   messageText: {
     display: 'block',
     marginBottom: 4,
@@ -184,6 +269,16 @@ const styles: Record<string, React.CSSProperties> = {
     padding: 16,
     borderTop: '1px solid #27272a',
     background: '#18181b',
+  },
+  photoBtn: {
+    padding: '12px 14px',
+    borderRadius: 10,
+    border: '1px solid #27272a',
+    background: '#27272a',
+    color: '#e4e4e7',
+    fontSize: 18,
+    cursor: 'pointer',
+    lineHeight: 1,
   },
   input: {
     flex: 1,

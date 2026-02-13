@@ -31,12 +31,13 @@ wss.on('connection', (ws) => {
         if (!currentRoom || !clientId) return
         const room = getRoom(currentRoom)
         room.set(clientId, ws)
-      } else if (msg.type === 'message' && currentRoom && msg.text) {
+      } else if (msg.type === 'message' && currentRoom && (msg.text !== undefined || msg.image)) {
         const room = getRoom(currentRoom)
         const payload = JSON.stringify({
           type: 'message',
           id: crypto.randomUUID?.() ?? `msg-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-          text: msg.text.trim(),
+          text: msg.text != null ? String(msg.text).trim() : undefined,
+          image: msg.image || undefined,
           time: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
         })
         for (const [id, socket] of room) {
